@@ -1,1 +1,11 @@
-export const products = []
+export const products = [
+    {
+        id: 1,
+        name: "asd",
+        price: 177,
+        category: "other",
+        stock: 13,
+        description: "Descrip",
+        createdAt: new Date().toISOString()
+    }
+]
