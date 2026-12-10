@@ -1,85 +1,83 @@
 import { Router } from "express"
-import { products } from "../data.js"
-import { createProductSchema, updateProductSchema } from "../schema.js"
+import * as z from "zod"
+import { products, type Product } from "../data.js"
+import { createSchema, updateSchema, querySchema, paramsSchema } from "../schema.js"
 import validate from "../middleware/validate.js"
+import { upload } from "../middleware/upload.js"
 import { formatSuccess, formatError } from "../middleware/format-result.js"
-
-
 export const productsRouter = Router()
+let nextId = products.reduce((m, p) => Math.max(m, p.id), 0) + 1
 
-productsRouter.get("/", (request, response) => {
-    const { min_price, max_price, page, limit } = request.query
-    const minPrice = min_price ? Number(min_price) : -Infinity
-    const maxPrice = max_price ? Number(max_price) : Infinity
-    const filteredProducts = products.filter(({ price }) => {
-        return price >= minPrice && price <= maxPrice
-    })
-    const currentPage = Number(page) || 1
-    const currentLimit = Number(limit) || 10
-    const startIndex = (currentPage - 1) * currentLimit
-    const endIndex = startIndex + currentLimit
-    const paginatedProducts = filteredProducts.slice(startIndex, endIndex)
-
-    response.json({
-        success: true,
-        data: paginatedProducts,
-        meta: {
-            total: filteredProducts.length,
-            page: currentPage,
-            limit: currentLimit
-        }
-    })
+productsRouter.get("/", validate(querySchema, "query"), (req, res) => {
+    const { category, minPrice, maxPrice, page, limit } =
+        req.validated.query as z.infer<typeof querySchema>
+    let list = products
+    if (category) list = list.filter(p => p.category === category)
+    if (minPrice !== undefined) list = list.filter(p => p.price >= minPrice)
+    if (maxPrice !== undefined) list = list.filter(p => p.price <= maxPrice)
+    const data = list.slice((page - 1) * limit, page * limit)
+    res.json({ success: true, data, meta: { total: list.length, page, limit } })
 })
 
-productsRouter.post(
-    "/",
-    validate(createProductSchema, "body"),
-    (request, response) => {
-        const {name, price , stock, description, category} = request.body
-        const = newProduct = {
-            id: products.length + 1,
-            name: name,
-            price: price,
-            stock: stock??0,
-            description: description,
-            category: category || "other", 
-            createdAt: new Date().toISOString()
-        }
-        products.push(newProduct)
-        response.status(201).json(formatSuccess(newProduct))
-    }
-)
+productsRouter.get("/:id", validate(paramsSchema, "params"), (req, res) => {
+    const { id } = req.validated.params as z.infer<typeof paramsSchema>
+    const product = products.find(p => p.id === id)
+    if (!product) return void res.status(404).json(formatError("Not found"))
+    res.json(formatSuccess(product))
+})
 
-productsRouter.get("/:id", (request, response) => {
-    const productId = Number(request.params["id"])
-    const product = products.find(({ id }) => { return id === productId })
-    if (!product) return response.status(404).json(formatError("Not found"))
-    return response.json(formatSuccess(product))
+productsRouter.post("/", validate(createSchema, "body"), (req, res) => {
+    const body = req.validated.body as z.infer<typeof createSchema>
+    const product: Product = { id: nextId++, ...body, createdAt: new Date().toISOString() }
+    products.push(product)
+    res.status(201).json(formatSuccess(product))
 })
 
 productsRouter.put(
     "/:id",
-    validate(createProductSchema, "body"),
-    (request, response) => {
-        const productId = Number(request.params["id"])
-        const productIndex = products.findIndex(({ id }) => { return id === productId })
-        if (productIndex < 0) return response.status(404).json(formatError("Not found"))
-        const { name, price, stock, description, category } = request.body
-        products[productIndex] = {
-            id: productId,
-            name: name,
-            price: price,
-            stock: stock ?? 0,
-            description: description,
-            category: category,
-            createdAt: new Date().toISOString()
-        }
-        return response.json(formatSuccess(products[productIndex]))
+    validate(paramsSchema, "params"),
+    validate(createSchema, "body"),
+    (req, res) => {
+        const { id } = req.validated.params as z.infer<typeof paramsSchema>
+        const i = products.findIndex(p => p.id === id)
+        if (i < 0) return void res.status(404).json(formatError("Not found"))
+        const body = req.validated.body as z.infer<typeof createSchema>
+        products[i] = { ...body, id, createdAt: products[i].createdAt, imageUrl: products[i].imageUrl }
+        res.json(formatSuccess(products[i]))
     }
 )
 
-productsRouter.patch
+productsRouter.patch(
+    "/:id",
+    validate(paramsSchema, "params"),
+    validate(updateSchema, "body"),
+    (req, res) => {
+        const { id } = req.validated.params as z.infer<typeof paramsSchema>
+        const product = products.find(p => p.id === id)
+        if (!product) return void res.status(404).json(formatError("Not found"))
+        Object.assign(product, req.validated.body)
+        res.json(formatSuccess(product))
+    }
+)   
 
-// 1. используйте данные из src/data
-// 2. используйте миддлвэа на валидацию по схемам
-// 3. используйте форматирование ответов (formatSuccess и formatError из примера)
+productsRouter.delete("/:id", validate(paramsSchema, "params"), (req, res) => {
+    const { id } = req.validated.params as z.infer<typeof paramsSchema>
+    const i = products.findIndex(p => p.id === id)
+    if (i < 0) return void res.status(404).json(formatError("Not found"))
+    products.splice(i, 1)
+    res.json(formatSuccess({ id, message: "Deleted" }))
+})
+
+productsRouter.post(
+    "/:id/image",
+    validate(paramsSchema, "params"),
+    upload.single("image"),
+    (req, res) => {
+        const { id } = req.validated.params as z.infer<typeof paramsSchema>
+        const product = products.find(p => p.id === id)
+        if (!product) return void res.status(404).json(formatError("Not found"))
+        if (!req.file) return void res.status(400).json(formatError("No image"))
+        product.imageUrl = `/static/${req.file.filename}`
+        res.json(formatSuccess(product))
+    }
+)
