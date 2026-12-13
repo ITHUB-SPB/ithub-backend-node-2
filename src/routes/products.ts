@@ -1,52 +1,87 @@
-import { z } from "zod"
-import { formatSuccess, formatError } from "../middleware/format-result.js"
-import { Router } from "express"
-import { products } from "../data.js"
+import { Router } from "express";
+import { products } from "../data.js";
+import { formatSuccess, formatError } from "../middleware/format-result.js";
+import validate from "../middleware/validate.js";
+import { createProductSchema, updateProductSchema, querySchema } from "../schemas/product.js";
+import upload from "../middleware/upload.js";
 
-const productSchema = z.object({
-  name: z.string().min(1, "Название обязательно"),
-  price: z.number().positive("Цена должна быть больше 0")
+export const usersRouter = Router();
+
+usersRouter.get("/", validate(querySchema, "query"), (req, res) => {
+  const query = req.query as unknown as {
+  category?: 'electronics' | 'clothing' | 'food' | 'other';
+  minPrice?: number;
+  maxPrice?: number;
+  page: number;
+  limit: number;
+};
+const { category, minPrice, maxPrice } = query;
+const page = query.page ?? 1;
+const limit = query.limit ?? 10;
+
+  let filtered = [...products];
+  if (category) filtered = filtered.filter(p => p.category === category);
+  if (minPrice !== undefined) filtered = filtered.filter(p => p.price >= minPrice);
+  if (maxPrice !== undefined) filtered = filtered.filter(p => p.price <= maxPrice);
+
+  const total = filtered.length;
+  const start = (page - 1) * limit;
+  const data = filtered.slice(start, start + limit);
+
+  res.json(formatSuccess(data, { total, page, limit }));
 });
 
-export const usersRouter = Router()
-
-usersRouter.get("/", (request, response) => {
-  response.json(products);
+usersRouter.get("/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const product = products.find(p => p.id === id);
+  if (!product) return res.status(404).json(formatError("Товар не найден"));
+  res.json(formatSuccess(product));
 });
 
-usersRouter.get("/:id", (request, response) => {
-  const id = Number(request.params.id);
-  const product = products.find((p) => p.id === id);
-
-  if (!product) {
-    return response.status(404).json({ status: "error", message: "Product not found" });
-  }
-
-  response.json(product);
-});
-
-usersRouter.post("/", (request, response) => {
-  //Валидация
-  const result = productSchema.safeParse(request.body);
-  
-  if (!result.success) {
-    // Если ошибка, берем первое сообщение и форматируем как ошибку
-    return response.status(400).json(formatError(result.error.issues[0]?.message || "validation error"));
-  }
-
-  //Создание нового объекта
+usersRouter.post("/", validate(createProductSchema, "body"), (req, res) => {
   const newProduct = {
     id: products.length > 0 ? Math.max(...products.map(p => p.id)) + 1 : 1,
-    ...result.data // Сюда попадают проверенные name и price
+    ...req.body,
+    createdAt: new Date().toISOString(),
   };
-
-  //Сохранение (пока просто в массив в памяти)
   products.push(newProduct);
-
-  //Ответ
-  response.status(201).json(formatSuccess(newProduct));
+  res.status(201).json(formatSuccess(newProduct));
 });
 
-// 1. используйте данные из src/data
-// 2. используйте миддлвэа на валидацию по схемам
-// 3. используйте форматирование ответов (formatSuccess и formatError из примера)
+usersRouter.put("/:id", validate(createProductSchema, "body"), (req, res) => {
+  const id = Number(req.params.id);
+  const index = products.findIndex(p => p.id === id);
+  if (index === -1) return res.status(404).json(formatError("Товар не найден"));
+
+  const updated = { ...req.body, id, createdAt: products[index]!.createdAt };
+  products[index] = updated;
+  res.json(formatSuccess(updated));
+});
+
+usersRouter.patch("/:id", validate(updateProductSchema, "body"), (req, res) => {
+  const id = Number(req.params.id);
+  const index = products.findIndex(p => p.id === id);
+  if (index === -1) return res.status(404).json(formatError("Товар не найден"));
+
+  products[index] = { ...products[index]!, ...req.body };
+  res.json(formatSuccess(products[index]!));
+});
+
+usersRouter.delete("/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const index = products.findIndex(p => p.id === id);
+  if (index === -1) return res.status(404).json(formatError("Товар не найден"));
+
+  products.splice(index, 1);
+  res.status(204).send();
+});
+
+usersRouter.post("/:id/image", upload.single("image"), (req, res) => {
+  const id = Number(req.params.id);
+  const product = products.find(p => p.id === id);
+  if (!product) return res.status(404).json(formatError("Товар не найден"));
+  if (!req.file) return res.status(400).json(formatError("Файл не загружен"));
+
+  product.imageUrl = `/static/${req.file.filename}`;
+  res.json(formatSuccess(product));
+});

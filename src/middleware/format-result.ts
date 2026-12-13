@@ -1,13 +1,15 @@
-export function formatSuccess(data: any) {
+export function formatSuccess<T>(data: T, meta?: Record<string, unknown>) {
   return {
     status: "success",
-    data: data
+    data,
+    ...(meta ? { meta } : {})
   };
 }
 
-export function formatError(message: string) {
+export function formatError(message: string, details?: unknown) {
   return {
     status: "error",
-    message: message
+    message,
+    ...(details ? { details } : {})
   };
 }
