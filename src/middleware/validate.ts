@@ -1,22 +1,15 @@
-import type { Request, Response, NextFunction } from "express"
-import * as z from "zod"
+import type { Request, Response } from "express"
+import type { ZodType } from "zod"
 
-declare global {
-    namespace Express {
-        interface Request {
-            validated: { body?: unknown; query?: unknown; params?: unknown }
+export default function validate<T>(
+    schema: ZodType<T>, kind: "body" | "query", handle: (input: T, res: Response) => void
+) {
+    return (req: Request, res: Response) => {
+        const data: Record<string, unknown> | undefined = req[kind]
+        if (data && kind === "body" && req.is("urlencoded")) {
+            for (const key of ["price", "stock"])
+                if (typeof data[key] === "string" && data[key].trim()) data[key] = Number(data[key])
         }
-    }
-}
-
-type Kind = "body" | "query" | "params"
-
-export default function validate(schema: z.ZodType, kind: Kind) {
-    return (req: Request, _: Response, next: NextFunction) => {
-        const result = schema.safeParse(req[kind])
-        if (!result.success) return next(result.error)
-        req.validated ??= {}
-        req.validated[kind] = result.data
-        next()
+        return handle(schema.parse(data), res)
     }
 }

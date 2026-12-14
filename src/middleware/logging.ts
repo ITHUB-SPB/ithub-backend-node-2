@@ -1,8 +1,8 @@
-import type { Request, Response, NextFunction } from "express"
+import type { RequestHandler } from "express"
 
-const logger = (req: Request, res: Response, next: NextFunction) => {
+const logger: RequestHandler = (req, res, next) => {
     const start = Date.now()
-    res.on("finish", () =>
+    res.once("finish", () =>
         console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - start}ms`)
     )
     next()
