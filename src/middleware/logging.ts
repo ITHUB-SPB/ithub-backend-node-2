@@ -1,7 +1,11 @@
-import type { Request, Response, NextFunction } from 'express'
+import type { RequestHandler } from "express"
 
-const logger = (request: Request, response: Response, next: NextFunction) => {
-
+const logger: RequestHandler = (req, res, next) => {
+    const start = Date.now()
+    res.once("finish", () =>
+        console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - start}ms`)
+    )
+    next()
 }
 
 export default logger
