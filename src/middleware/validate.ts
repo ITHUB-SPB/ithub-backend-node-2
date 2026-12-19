@@ -1,10 +1,16 @@
-import type { Request, Response, NextFunction } from 'express'
-import * as z from 'zod'
+import type { RequestHandler } from 'express'
+import type { ZodType } from 'zod'
 
-type Kind = "body" | "query"
-
-export default function validate(schema: z.ZodType, kind: Kind) {
-    return (request: Request, _: Response, next: NextFunction) => {
-
+export default function validate<T>(schema: ZodType<T>): RequestHandler<{ id?: string }, unknown, T> {
+  return (req, _res, next) => {
+    let input: unknown = req.body
+    if (req.is('urlencoded') && input && typeof input === 'object') {
+      input = Object.fromEntries(Object.entries(input).map(([key, value]) => {
+        const numeric = key === 'price' || key === 'stock'
+        return [key, numeric && typeof value === 'string' && value.trim() ? Number(value) : value]
+      }))
     }
+    req.body = schema.parse(input)
+    next()
+  }
 }
