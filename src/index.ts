@@ -1,27 +1,36 @@
-import express from 'express'
-import * as z from "zod"
-import { ru } from "zod/locales"
+import express from 'express';
+import * as z from 'zod';
+import { ru } from 'zod/locales';
+import path from 'node:path';
+import logger from './middleware/logging.js';
+import errorHandler from './middleware/error-handling.js';
+import { usersRouter } from './routes/products.js';
+import { formatError } from './middleware/format-result.js';
 
-z.config(ru())
+z.config(ru());
 
-const app = express()
+const app = express();
 
-// подключение раздачи статики по виртуальному пути /static из директории /assets
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-// встроенные глобальные миддлвэа на парсинг тел в json и x-www-form-urlencoded
-// TODO
-// TODO
+// статика
+app.use('/static', express.static(path.resolve('assets')));
 
-// самописный миддлвэа на логгирование
-// TODO
+// логгер
+app.use(logger);
 
-// подключение роутера продуктов
-// TODO
+// роутер
+app.use('/api/products', usersRouter);
 
-// подключение обработчика not-found запросов
-// TODO
+// 404
+app.use((_request, response) => {
+  response.status(404).json(formatError('Not Found'));
+});
 
-// подключение глобального error-миддлвэа
-// TODO
+// error handler
+app.use(errorHandler);
 
-app.listen(3000)
+app.listen(3000, () => {
+  console.log('Server started on http://localhost:3000');
+});
